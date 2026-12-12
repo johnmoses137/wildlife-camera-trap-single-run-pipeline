@@ -72,6 +72,7 @@ def discover_batch_datasets(parent_dir: Path) -> list[tuple[str, Path, bool]]:
 
 
 def publish_final_output(result_csv: Path, config: Config) -> Path:
+    create_visualizations(result_csv, config.output_dir)
     if not config.final_output_path:
         return result_csv
 
@@ -190,7 +191,7 @@ def run_pipeline(config: Config):
     # ----------------------------------------------------------
 
     # Step 1: Run SpeciesNet on original images
-    print("\n[1/7] Running SpeciesNet on original images...")
+    print("\n[1/6] Running SpeciesNet on original images...")
     orig_json = run_speciesnet(
         images_dir,
         out_root,
@@ -199,11 +200,11 @@ def run_pipeline(config: Config):
     )
 
     # Step 2: JSON → CSV
-    print("\n[2/7] Converting predictions to CSV...")
+    print("\n[2/6] Converting predictions to CSV...")
     orig_csv = json_to_csv(orig_json, out_root, is_cropped=False)
 
     # Step 3: Annotate images
-    print("\n[3/7] Annotating images with bounding boxes...")
+    print("\n[3/6] Annotating images with bounding boxes...")
     annotated_dir = annotate_images(
         images_dir,
         orig_json,
@@ -212,15 +213,11 @@ def run_pipeline(config: Config):
     )
 
     # Step 4: Group by species
-    print("\n[4/7] Grouping images by species...")
-    grouped_dir = group_by_species(orig_csv, annotated_dir, out_root)
-
-    # Step 5: Visualizations
-    print("\n[5/7] Creating visualizations...")
-    create_visualizations(grouped_dir, out_root)
+    print("\n[4/6] Grouping images by species...")
+    group_by_species(orig_csv, annotated_dir, out_root)
 
     # Steps 6-7: Metadata + clustering
-    print("\n[6/7] Extracting metadata and clustering by time...")
+    print("\n[5/6] Extracting metadata and clustering by time...")
     meta_csv = extract_metadata_and_cluster(
         images_dir,
         orig_csv,
@@ -244,7 +241,7 @@ def run_pipeline(config: Config):
     # ----------------------------------------------------------
 
     # Crop secondary detections
-    print("\n[7/7] Processing secondary detections (crops)...")
+    print("\n[6/6] Processing secondary detections (crops)...")
     cropped_dir = crop_detections(
         orig_json,
         out_root,

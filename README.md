@@ -41,7 +41,7 @@ SpeciesNet inference on original images
         |
         +--> Prediction CSV
         +--> Annotated images
-        +--> Species folders and distribution charts
+        +--> Species folders and camera-event charts
         +--> EXIF metadata and temporal event clusters
         |
         v
@@ -65,7 +65,7 @@ represented in the final dataset.
 - Original-image and secondary-crop SpeciesNet passes
 - Configurable confidence threshold for secondary detections
 - Bounding-box annotations and species-organized image folders
-- Species-distribution charts, including a non-blank view
+- Camera event summaries, capture timing, and predictions flagged for review
 - Camera EXIF timestamp extraction with filesystem-time fallback
 - Explicit timestamp provenance in the `timestamp_source` column
 - Configurable temporal event clustering
@@ -90,7 +90,7 @@ represented in the final dataset.
     ├── json_to_csv.py         # Prediction JSON to CSV conversion
     ├── annotate.py            # Bounding-box image annotation
     ├── group.py               # Species-based image organization
-    ├── visualize.py           # Species-distribution charts
+    ├── visualize.py           # Camera event and review charts
     ├── metadata.py            # EXIF extraction and event clustering
     ├── crop.py                # Secondary-detection cropping
     ├── inherit_metadata.py    # Parent metadata inheritance
@@ -297,8 +297,10 @@ output/
 ├── annotated_images/
 ├── Grouped_Images/
 ├── Visualizations/
-│   ├── bar_including_blanks.png
-│   └── bar_excluding_blanks.png
+│   ├── camera_report.html
+│   ├── events_by_label.png
+│   ├── events_by_label.csv
+│   └── predictions_to_review.csv
 ├── cropped_images/
 │   └── crop_manifest.csv
 └── crops/
@@ -308,6 +310,35 @@ output/
 
 If no secondary detections pass the threshold, crop inference is skipped and
 `meta_data_clustered.csv` is the final tabular result.
+
+### Reading the charts
+
+Open `Visualizations/camera_report.html` in your browser. Select a wildlife
+label to see its event dates and matching source frame names. Use the review
+search to find flagged predictions or spot-check predicted blanks. The report
+works offline. One standalone PNG and the CSV tables stay beside it.
+
+- **Events by label** counts each wildlife label once per camera event. Crops
+  can add a label to their parent event. One event can appear under several
+  labels, and the chart shows up to 12 labels per group. The CSV includes all labels.
+- **Event details in the HTML report** use the first available original capture timestamp
+  for each event. The dates show recorded events without adjusting for camera effort.
+- **Prediction review in the HTML report** includes predicted blanks and flags
+  broad labels, unclassified predictions, and scores below 0.7.
+  Use the review CSV to find the affected images. A flag is a reason to check
+  a prediction, and the threshold can be set for each review.
+
+Use a separate input dataset for each camera when clustering. Event counts
+describe capture groups and should not be interpreted as population estimates.
+To regenerate the report from an existing run without repeating inference,
+run this from the project folder in its Python environment:
+
+```bash
+python -m pipeline.visualize "/path/to/final_merged_predictions.csv"
+```
+
+For a run without crops, pass `meta_data_clustered.csv` instead. This writes
+the report, chart, and tables to the CSV's sibling `Visualizations/` folder.
 
 ### Timestamp behavior
 

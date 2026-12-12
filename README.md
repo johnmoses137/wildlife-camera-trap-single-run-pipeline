@@ -13,13 +13,16 @@ This repository is the automated companion to the original
 
 1. Select **Code → Download ZIP** on this page and extract the folder.
 2. [Install Python 3.12](#2-install-python) if it is not already installed.
-3. Open a terminal in the extracted folder. Follow the [installation commands](#installation)
-   for your operating system to create an environment and install the requirements.
-4. Run `python main.py --single-folder`. When prompted, enter the full path to
-   your image folder, then the full path to a **new output folder outside it**.
+3. Open the launcher for your computer: **Run_WildTrack.command** on macOS,
+   **Run_WildTrack.bat** on Windows, or **Run_WildTrack.sh** on Linux (from a terminal).
+4. Enter the full path to your image folder, then the full path to a **new output
+   folder outside it** when asked.
 
-You will see progress in the terminal. The completion message shows where the
-final CSV was saved. The first run needs internet access to download the model.
+The launcher creates `.venv`, installs the packages in `requirements.txt`, and
+starts the pipeline. SpeciesNet downloads its model on first use, so that run
+needs internet access and takes longer. Later runs reuse the installed packages.
+You will see progress in the terminal and the final CSV path on completion.
+Python 3.11 or 3.12 must be installed first; see [step 2](#2-install-python).
 
 ## Why this version exists
 
@@ -76,6 +79,7 @@ represented in the final dataset.
 ```text
 .
 ├── main.py                    # Command-line and interactive entry point
+├── launch.py                  # First-run setup and single-folder launcher
 ├── config.py                  # Pipeline configuration
 ├── requirements.txt           # Python dependencies
 ├── CHANGELOG.md               # Consolidation and reliability changes
@@ -95,7 +99,7 @@ represented in the final dataset.
 
 ## Requirements
 
-- Python 3.9 or later
+- Python 3.11 or 3.12 for the automatic launcher
 - SpeciesNet and its model dependencies
 - Packages listed in `requirements.txt`
 
@@ -103,6 +107,15 @@ SpeciesNet downloads model files on first use, so the initial run may take
 longer and requires internet access.
 
 ## Installation
+
+The [Start here](#start-here) steps are the shortest path. The commands below
+are an alternative for people who prefer to manage the Python environment
+themselves. The launcher performs steps 3 and 4 automatically.
+
+On a JupyterLab cluster, open a terminal in the downloaded project folder and
+run `python3.12 launch.py`. It will ask for the input and output paths, then
+perform the same setup and run. Paths must refer to folders on the cluster,
+not folders on your laptop. If the cluster has Python 3.11, use `python3.11`.
 
 ### 1. Download the project
 

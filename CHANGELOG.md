@@ -1,5 +1,13 @@
 # Updates
 
+## 2026-12-12
+
+- Add a first-run launcher that creates `.venv`, installs and checks Python
+  packages, then runs the single-folder pipeline after prompting for paths.
+- Add macOS, Windows, and Linux entry files and explain the short launch flow
+  in the README. Python must already be installed; SpeciesNet fetches its model
+  when the pipeline first runs.
+
 ## 2026-11-24
 
 - Add elapsed-time and sampled process-tree RAM reporting from the latest local

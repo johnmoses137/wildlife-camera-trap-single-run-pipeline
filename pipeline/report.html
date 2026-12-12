@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WildTrack camera report</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef3ef;color:#172c25;font:16px/1.55 system-ui,sans-serif}
+main{max-width:1100px;margin:auto;padding:28px}header,section{padding:24px;background:white;border:1px solid #cddbd2;border-radius:14px;margin-bottom:18px}
+header{background:#173c32;color:white}h1,h2,h3,p{margin:0 0 10px}h1{font-size:clamp(1.8rem,5vw,3rem)}
+.stats{display:flex;flex-wrap:wrap;gap:12px}.stat{flex:1;min-width:145px;background:#245246;padding:12px;border-radius:8px}.stat b{display:block;font-size:1.5rem}
+button,input,select{font:inherit;color:inherit}button,select,input{padding:6px 10px;border:1px solid #799589;border-radius:6px;background:white}
+button{cursor:pointer}button:hover,button[aria-pressed=true]{background:#d8ede2}a{color:#17634f}
+.columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:18px}
+.rank{display:grid;grid-template-columns:minmax(100px,1fr) minmax(60px,1fr) minmax(10ch,auto);align-items:center;gap:8px;width:100%;margin:5px 0;text-align:left}
+meter{width:100%}.table{overflow:auto;max-height:430px}table{width:100%;text-align:left;border-collapse:collapse}th,td{padding:8px;border-bottom:1px solid #d7e1da;overflow-wrap:anywhere}th{background:#e7f1eb;position:sticky;top:0}
+small,.note{font-size:.9rem}label{display:inline-block;margin:6px 8px 8px 0}
+</style>
+<main>
+<header>
+<h1>WildTrack camera report</h1>
+<p id="scope"></p>
+<div class="stats" id="stats"></div>
+</header>
+<section>
+<h2>What did this camera record?</h2>
+<p>Photos count distinct camera frames with the label. Events count groups of nearby captures with the label, once per group. Neither count measures individual animals.</p>
+<div class="columns"><div><h3>Species predictions</h3><div id="species"></div></div>
+<div><h3>Broader wildlife labels</h3><div id="broad"></div></div></div>
+<p><a href="events_by_label.csv">Event counts CSV</a> · <a href="events_by_label.png">Chart PNG</a></p>
+</section>
+<section>
+<h2>When was it recorded?</h2>
+<label>Wildlife label <select id="label"></select></label>
+<p id="event-summary" aria-live="polite"></p>
+<div class="columns"><div><h3>Events by capture date</h3><div class="table" id="dates"></div></div>
+<div><h3>Source frames for each event</h3><div class="table" id="evidence"></div></div></div>
+<p class="note">Dates reflect recorded events. Camera effort and downtime are unknown. Event counts cannot estimate animal abundance.</p>
+</section>
+<section>
+<h2>What should I review?</h2>
+<p id="review-note"></p>
+<label>Search predictions <input id="search" type="search" placeholder="Image, label, or reason"></label>
+<p id="review-count" aria-live="polite"></p>
+<div class="table" id="review"></div>
+<p><a href="predictions_to_review.csv">Review CSV</a></p>
+</section>
+</main>
+<script id="report-data" type="application/json">__REPORT_DATA__</script>
+<script>
+const data = JSON.parse(document.getElementById('report-data').textContent);
+const byId = id => document.getElementById(id);
+const text = (tag, value) => {
+  const el = document.createElement(tag);
+  el.textContent = value;
+  return el;
+};
+function table(id, headers, rows, empty) {
+  const container = byId(id);
+  container.replaceChildren();
+  if (!rows.length) { container.append(text('p', empty)); return; }
+  const t = document.createElement('table');
+  const heading = t.createTHead().insertRow();
+  headers.forEach(name => heading.append(text('th', name)));
+  const body = t.createTBody();
+  rows.forEach(values => {
+    const row = body.insertRow();
+    values.forEach(value => row.append(text('td', value)));
+  });
+  container.append(t);
+}
+byId('scope').textContent = data.scope;
+data.stats.forEach(([name, value]) => {
+  const tile = text('div', name);
+  tile.className = 'stat';
+  tile.prepend(text('b', value));
+  byId('stats').append(tile);
+});
+const select = byId('label');
+for (const [index, group] of data.labels.entries()) {
+  const option = text('option', group.label + (group.species ? '' : ' · broad label'));
+  option.value = index;
+  select.append(option);
+}
+function updateLabel() {
+  const group = data.labels[Number(select.value)];
+  document.querySelectorAll('.rank').forEach(button =>
+    button.setAttribute('aria-pressed', String(button.dataset.index === select.value)));
+  const events = group?.events ?? [];
+  const dated = new Map();
+  events.forEach(event => {
+    if (event.start) {
+      const day = event.start.slice(0,10);
+      dated.set(day, (dated.get(day) ?? 0) + 1);
+    }
+  });
+  byId('event-summary').textContent = group
+    ? group.label + ' · ' + group.photos + ' photo(s) across ' + events.length + ' event(s) · ' + events.filter(e => !e.start).length + ' without a date'
+    : 'No clustered wildlife predictions in this run.';
+  const max = Math.max(1, ...dated.values());
+  table('dates', ['Date', 'Events'], [...dated].sort(), 'No dated events for this label.');
+  byId('dates').querySelectorAll('tbody tr').forEach(row => {
+    const cell = row.cells[1], meter = document.createElement('meter');
+    meter.min = 0; meter.max = max; meter.value = Number(cell.textContent);
+    meter.setAttribute('aria-label', cell.textContent + ' events');
+    cell.append(' ', meter);
+  });
+  table('evidence', ['Event', 'First capture', 'Matching source frames'],
+    events.map(e => [e.id, e.start || 'Unavailable', e.images.join(', ')]),
+    'No source frames for this label.');
+}
+for (const [rank, target] of [[true, 'species'], [false, 'broad']]) {
+  const groups = data.labels.map((item, i) => [item, i]).filter(([item]) => item.species === rank);
+  if (!groups.length) byId(target).append(text('p', 'No labels in this group.'));
+  for (const [group, i] of groups.slice(0, 12)) {
+    const button = document.createElement('button');
+    button.type = 'button'; button.className = 'rank'; button.dataset.index = i;
+    const meter = document.createElement('meter');
+    meter.min = 0; meter.max = Math.max(1, data.labels[0].events.length);
+    meter.value = group.events.length;
+    button.append(text('span', group.label), meter, text('span', group.photos + ' photos / ' + group.events.length + ' events'));
+    button.onclick = () => { select.value = i; updateLabel(); };
+    byId(target).append(button);
+  }
+}
+select.onchange = updateLabel;
+updateLabel();
+byId('review-note').textContent = 'Review flags include scores below ' + data.threshold +
+  ', broad labels, and unclassified predictions. Predicted blank frames are included for spot checks.';
+function updateReview() {
+  const query = byId('search').value.trim().toLowerCase();
+  const matches = data.review.filter(row => row.join(' ').toLowerCase().includes(query));
+  byId('review-count').textContent = 'Showing ' + Math.min(matches.length,100) + ' of ' + matches.length + ' matching rows.';
+  table('review', ['Source frame', 'Capture time', 'Prediction', 'Score', 'Review reason'],
+    matches.slice(0,100), 'No predictions match your search.');
+}
+byId('search').oninput = updateReview;
+updateReview();
+</script>
+</html>

@@ -16,7 +16,8 @@ This repository is the automated companion to the original
 3. Open the launcher for your computer: **Run_WildTrack.command** on macOS,
    **Run_WildTrack.bat** on Windows, or **Run_WildTrack.sh** on Linux (from a terminal).
 4. Enter the full path to your image folder, then the full path to a **new output
-   folder outside it** when asked.
+   folder outside it** when asked. Choose **one combined report** or **separate
+   results by camera folder**.
 
 The launcher creates `.venv`, installs the packages in `requirements.txt`, and
 starts the pipeline. SpeciesNet downloads its model on first use, so that run
@@ -79,7 +80,7 @@ represented in the final dataset.
 ```text
 .
 ├── main.py                    # Command-line and interactive entry point
-├── launch.py                  # First-run setup and single-folder launcher
+├── launch.py                  # First-run setup and output mode selection
 ├── config.py                  # Pipeline configuration
 ├── requirements.txt           # Python dependencies
 ├── CHANGELOG.md               # Consolidation and reliability changes
@@ -257,7 +258,9 @@ annotated images before processing a larger dataset.
 | `--site-id` | Explicit site identifier | Inferred from folders |
 | `--camera-id` | Explicit camera identifier | Inferred from folders |
 | `--skip-crops` | Skip secondary-detection processing | Off |
-| `--single-folder` | Treat the entire input as one dataset | Off |
+| `--single-folder` | Produce one combined output for the selected tree | Off |
+| `--per-image-folder` | Produce separate outputs for each camera in the selected tree | Off |
+| `--camera-depth` | Set the camera folder depth relative to the input folder | Inferred from paths |
 
 The confidence threshold only affects additional detections. It does not remove
 original images or primary classifications. Set it to `0` to reproduce the
@@ -283,8 +286,30 @@ animals/
 └── bat/
 ```
 
-Without `--single-folder`, each immediate child containing images receives its
-own output directory and a `batch_summary.csv` is produced.
+For a nested input such as `WI24/BadRiver/BR9/Cam4/100_BTCF`, select
+`WI24` as the image root. WildTrack recursively finds images under that root.
+It recognizes numbered camera-card folders such as `100_BTCF` and `DCIM`
+as being inside a camera folder. For other layouts, the directory directly
+containing the images is the default camera boundary.
+
+- **One combined report** writes one set of results and groups events
+  separately within each camera folder.
+- **Separate results by camera folder** writes results such as
+  `BadRiver/BR9/Cam4-output`, plus `batch_summary.csv` at the output root.
+  Cameras with the same name at different sites get distinct paths.
+
+If your dataset uses a different folder convention, pass `--camera-depth 3`
+to select the third folder level below the input root as the camera boundary.
+For example, when starting at `WI24`, the three levels are `BadRiver`,
+`BR9`, and `Cam4`. A depth of 0 treats the selected root as one camera.
+Hidden folders and Jupyter checkpoint copies are excluded
+from inference. The run checks coverage and fails if SpeciesNet returns
+missing, duplicate, unexpected, or failed predictions.
+
+The launcher asks about output mode for interactive runs. For scripted runs,
+pass `--mode separate` or `--mode combined` to `launch.py`. Direct `main.py`
+calls can use `--per-image-folder` or `--single-folder`. With neither flag,
+`main.py` keeps its existing immediate-child batch behavior.
 
 ## Output
 
@@ -304,12 +329,21 @@ output/
 ├── cropped_images/
 │   └── crop_manifest.csv
 └── crops/
+    ├── annotated_images/
     ├── predictions.csv
     └── cropped_predictions_with_metadata.csv
 ```
 
 If no secondary detections pass the threshold, crop inference is skipped and
 `meta_data_clustered.csv` is the final tabular result.
+
+When crops are classified, WildTrack saves their annotated images under
+`crops/annotated_images/`. It groups these annotations with the annotated
+original photos in `Grouped_Images/` based on each image's own predicted label.
+Grouped crop filenames start with `CROP_`. The number in a group folder name
+counts image files, including crops, rather than events or individual animals.
+Blank crop annotations stay in `crops/annotated_images/`; the grouped Blank
+folder and the HTML blank percentage count only original frames.
 
 ### Reading the charts
 

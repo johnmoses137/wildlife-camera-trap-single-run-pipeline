@@ -78,7 +78,10 @@ def annotate_images(
         cv2.putText(img, label, (10, 25),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2)
 
-        cv2.imwrite(str(annotated_dir / fn), img)
+        destination = annotated_dir / img_path.absolute().relative_to(images_dir.absolute())
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if not cv2.imwrite(str(destination), img):
+            raise OSError(f"Could not write annotation: {destination}")
         count += 1
 
     print(f" Annotated {count} images ({skipped} skipped) → {annotated_dir.name}")

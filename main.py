@@ -43,7 +43,13 @@ def build_parser():
         action="store_true",
         help="Only run the original-image pass and skip secondary crop processing.",
     )
-    parser.add_argument(
+    parser.add_argument("--camera-depth", type=int, help="Camera folder depth below the input root (0 means input root).")
+    output_mode = parser.add_mutually_exclusive_group()
+    output_mode.add_argument(
+        "--per-image-folder", action="store_true",
+        help="Write separate results for each camera folder in the input tree.",
+    )
+    output_mode.add_argument(
         "--single-folder",
         action="store_true",
         help="Force one combined run for the input folder instead of batch-running child folders.",
@@ -72,7 +78,10 @@ def main():
     print("   WILDTRACK - Wildlife Camera Trap Analysis Tool")
     print("="*60)
 
-    args = build_parser().parse_args()
+    parser = build_parser()
+    args = parser.parse_args()
+    if args.camera_depth is not None and args.camera_depth < 0:
+        parser.error("--camera-depth must be zero or greater.")
 
     # --- Get inputs from user if not provided on command line ---
     images_dir = args.images or input("\n Enter path to input images folder: ").strip()
@@ -105,9 +114,12 @@ def main():
     # --- Run pipeline ---
     with RunMetrics(config.output_dir):
         if args.single_folder:
-            run_pipeline(config)
+            run_pipeline(config, camera_depth=args.camera_depth)
         else:
-            run_batch_pipeline(config)
+            run_batch_pipeline(
+                config, per_image_folder=args.per_image_folder or args.camera_depth is not None,
+                camera_depth=args.camera_depth,
+            )
 
 
 if __name__ == "__main__":

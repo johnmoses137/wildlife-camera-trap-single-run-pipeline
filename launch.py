@@ -34,6 +34,7 @@ def main():
     parser = argparse.ArgumentParser(description="Set up and run WildTrack.")
     parser.add_argument("--images", help="Folder of camera-trap images")
     parser.add_argument("--output", help="New folder for results")
+    parser.add_argument("--mode", choices=["combined", "separate"], help="How to organize nested results")
     args, other_options = parser.parse_known_args()
 
     image_text = (args.images or input("Input image folder: ")).strip().strip('"')
@@ -49,11 +50,20 @@ def main():
     if output.exists() and (not output.is_dir() or any(output.iterdir())):
         parser.error("Choose a new or empty output folder to avoid mixing results from runs.")
 
+    mode = args.mode
+    if mode is None and not (args.images and args.output):
+        while mode is None:
+            choice = input("Results: [1] One combined report (default)  [2] Separate results by camera folder: ").strip()
+            mode = {"": "combined", "1": "combined", "2": "separate"}.get(choice)
+            if mode is None:
+                print("Enter 1 or 2.")
+    mode_flag = "--per-image-folder" if mode == "separate" else "--single-folder"
+
     setup()
     print("Starting WildTrack. The model downloads automatically on first use.", flush=True)
     subprocess.run(
         [str(ENV_PYTHON), str(ROOT / "main.py"), "--images", str(images),
-         "--output", str(output), "--single-folder", *other_options],
+         "--output", str(output), mode_flag, *other_options],
         cwd=ROOT, check=True,
     )
 

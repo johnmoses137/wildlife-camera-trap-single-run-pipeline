@@ -43,6 +43,10 @@ def merge_original_and_cropped(
             .str.lower()
         ) + "." + df_crop["image"].str.split(".").str[-1].str.lower()
 
+    if "parent_filepath" in df_crop and "filepath" in df_orig:
+        df_orig["__key__"] = df_orig["filepath"]
+        df_crop["__parent_key__"] = df_crop["parent_filepath"]
+
     # Metadata columns inherited from original
     META_COLS = [
         "site_id",
@@ -98,12 +102,15 @@ def merge_original_and_cropped(
                 # Preserve the parent-child relationship for warehouse analytics
                 merged["record_type"] = "CROP"
                 merged["parent_image"] = crop_row.get("parent_image", orig_row.get("image"))
+                merged["parent_filepath"] = crop_row.get("parent_filepath", orig_row.get("filepath"))
                 merged["detection_index"] = crop_row.get("detection_index", "")
 
                 merged.pop("__key__", None)
                 merged_rows.append(merged)
                 used_crops += 1
 
+    if used_crops != len(df_crop):
+        raise ValueError(f"Could not match {len(df_crop) - used_crops} crop predictions to source photos.")
     merged_df = pd.DataFrame(merged_rows)
 
     out_csv = out_root / "final_merged_predictions.csv"

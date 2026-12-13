@@ -10,6 +10,7 @@ from pathlib import Path
 import pandas as pd
 import exifread
 from tqdm import tqdm
+from pipeline.speciesnet_runner import camera_folder
 
 
 def normalize(s):
@@ -48,6 +49,7 @@ def extract_metadata_and_cluster(
     recursive: bool = True,
     site_id: str = None,
     camera_id: str = None,
+    camera_depth: int | None = None,
 ) -> Path:
     """
     Join predictions with EXIF metadata and apply time-based clustering.
@@ -55,43 +57,25 @@ def extract_metadata_and_cluster(
     """
     start = time.time()
 
-    # --- Extract site/camera IDs from folder structure ---
-    parents = images_dir.parents
-    SITE_ID = site_id or (parents[1].name if len(parents) >= 2 else parents[0].name)
-    CAMERA_ID = camera_id or parents[0].name
-    SUBFOLDER = images_dir.name
-
-    # --- Extract EXIF from all images ---
-    image_iter = images_dir.rglob("*") if recursive else images_dir.iterdir()
-    image_files = [
-        p for p in image_iter
-        if p.is_file() and p.suffix.lower() in {".jpg", ".jpeg", ".png"}
-    ]
-
-    print(f" Extracting EXIF from {len(image_files)} images...")
-    meta = pd.DataFrame([extract_exif(p) for p in tqdm(image_files)])
-
-    if meta.empty:
-        raise ValueError(f"No images found in {images_dir}")
-
-    meta["__key__"]        = meta["FileName"].map(normalize)
-    meta["site_id"]        = SITE_ID
-    meta["camera_id"]      = CAMERA_ID
-    meta["subfolder_token"] = SUBFOLDER
-
-    # --- Load predictions CSV ---
+    # Read metadata only for images that were actually passed through inference.
     pred = pd.read_csv(pred_csv, dtype=str)
-    pred["__key__"]        = pred["image"].map(normalize)
-    pred["site_id"]        = SITE_ID
-    pred["camera_id"]      = CAMERA_ID
-    pred["subfolder_token"] = SUBFOLDER
+    image_files = [Path(value) for value in pred["filepath"]]
+    print(f" Extracting EXIF from {len(image_files):,} predicted images...")
+    metadata = []
+    for path in tqdm(image_files):
+        folder = camera_folder(path, images_dir, camera_depth).relative_to(images_dir)
+        nested = folder != Path(".")
+        record = extract_exif(path)
+        record["filepath"] = str(path)
+        record["site_id"] = site_id or (
+            (folder.parent.name or images_dir.name) if nested else images_dir.parent.parent.name
+        )
+        record["camera_id"] = camera_id or (folder.name if nested else images_dir.name)
+        # Full relative folder distinguishes identically named cameras under different sites.
+        record["subfolder_token"] = folder.as_posix() if nested else images_dir.name
+        metadata.append(record)
 
-    # --- Merge predictions with metadata ---
-    joined = pred.merge(
-        meta,
-        on=["__key__", "site_id", "camera_id", "subfolder_token"],
-        how="left"
-    )
+    joined = pred.merge(pd.DataFrame(metadata), on="filepath", how="left", validate="one_to_one")
 
     # --- Resolve timestamps (priority order) ---
     joined["capture_ts"]       = pd.NaT
@@ -130,11 +114,12 @@ def extract_metadata_and_cluster(
     joined["capture_date"] = joined["capture_ts"].dt.date
 
     # --- Time-based clustering ---
-    joined = joined.sort_values(["site_id", "camera_id", "capture_ts"])
+    event_source = ["site_id", "camera_id", "subfolder_token"]
+    joined = joined.sort_values([*event_source, "capture_ts"])
 
     gap = (
         joined
-        .groupby(["site_id", "camera_id"])["capture_ts"]
+        .groupby(event_source)["capture_ts"]
         .diff()
         .dt.total_seconds()
         .div(60)

@@ -10,7 +10,7 @@ import shutil
 from dataclasses import replace
 from config import Config
 
-from pipeline.speciesnet_runner import run_speciesnet
+from pipeline.speciesnet_runner import camera_folder, discover_images, run_speciesnet
 from pipeline.json_to_csv import json_to_csv
 from pipeline.annotate import annotate_images
 from pipeline.group import group_by_species
@@ -82,18 +82,27 @@ def publish_final_output(result_csv: Path, config: Config) -> Path:
     return final_path
 
 
-def run_batch_pipeline(config: Config):
+def run_batch_pipeline(config: Config, per_image_folder: bool = False, camera_depth: int | None = None):
     """
     Run one full pipeline per immediate child folder when the input folder is
     a parent collection such as animals/antelope, animals/badger, animals/bat.
     """
     images_dir = config.images_dir
-    datasets = discover_batch_datasets(images_dir)
+    camera_images = {}
+    if per_image_folder:
+        for image in discover_images(images_dir):
+            folder = camera_folder(image, images_dir, camera_depth)
+            camera_images.setdefault(folder, []).append(image)
+        datasets = [(folder.relative_to(images_dir).as_posix(), folder, True) for folder in sorted(camera_images)]
+        if not datasets:
+            raise ValueError(f"No image files found under: {images_dir}")
+    else:
+        datasets = discover_batch_datasets(images_dir)
 
     if not datasets:
         return run_pipeline(config)
 
-    if len(datasets) <= 1 and datasets[0][1] == images_dir:
+    if not per_image_folder and len(datasets) <= 1 and datasets[0][1] == images_dir:
         return run_pipeline(config)
 
     if config.final_output_path:
@@ -115,13 +124,17 @@ def run_batch_pipeline(config: Config):
     failures = []
 
     for index, (dataset_name, dataset_dir, recursive_images) in enumerate(datasets, start=1):
-        dataset_output = config.output_dir / f"{dataset_name}-output"
+        relative = dataset_dir.relative_to(images_dir)
+        dataset_output = (config.output_dir / relative.parent / f"{dataset_dir.name}-output"
+                          if per_image_folder else config.output_dir / f"{dataset_name}-output")
         dataset_config = replace(
             config,
             images_dir=dataset_dir,
             output_dir=dataset_output,
             final_output_path=None,
             recursive_images=recursive_images,
+            site_id=(config.site_id or dataset_dir.parent.name) if per_image_folder else config.site_id,
+            camera_id=(config.camera_id or dataset_dir.name) if per_image_folder else config.camera_id,
         )
 
         print("\n" + "#"*60)
@@ -129,7 +142,11 @@ def run_batch_pipeline(config: Config):
         print("#"*60)
 
         try:
-            final_csv = run_pipeline(dataset_config)
+            final_csv = run_pipeline(
+                dataset_config,
+                source_images=camera_images.get(dataset_dir),
+                camera_depth=0 if per_image_folder else None,
+            )
             results.append({
                 "dataset": dataset_name,
                 "input": str(dataset_dir),
@@ -166,7 +183,9 @@ def run_batch_pipeline(config: Config):
     return summary_csv
 
 
-def run_pipeline(config: Config):
+def run_pipeline(
+    config: Config, source_images: list[Path] | None = None, camera_depth: int | None = None
+):
     """
     Full pipeline from raw images to final merged CSV.
     """
@@ -192,11 +211,16 @@ def run_pipeline(config: Config):
 
     # Step 1: Run SpeciesNet on original images
     print("\n[1/6] Running SpeciesNet on original images...")
+    if camera_depth is not None and source_images is None:
+        source_images = discover_images(images_dir, recursive=config.recursive_images)
+        for image in source_images:
+            camera_folder(image, images_dir, camera_depth)
     orig_json = run_speciesnet(
         images_dir,
         out_root,
         config.country,
-        recursive=config.recursive_images
+        recursive=config.recursive_images,
+        source_images=source_images,
     )
 
     # Step 2: JSON → CSV
@@ -212,12 +236,7 @@ def run_pipeline(config: Config):
         recursive=config.recursive_images
     )
 
-    # Step 4: Group by species
-    print("\n[4/6] Grouping images by species...")
-    group_by_species(orig_csv, annotated_dir, out_root)
-
-    # Steps 6-7: Metadata + clustering
-    print("\n[5/6] Extracting metadata and clustering by time...")
+    print("\n[4/6] Extracting metadata and clustering by time...")
     meta_csv = extract_metadata_and_cluster(
         images_dir,
         orig_csv,
@@ -226,9 +245,12 @@ def run_pipeline(config: Config):
         recursive=config.recursive_images,
         site_id=config.site_id,
         camera_id=config.camera_id,
+        camera_depth=camera_depth,
     )
 
     if not config.run_crops:
+        print("\n[6/6] Grouping annotated images by predicted label...")
+        group_by_species(orig_csv, annotated_dir, out_root, images_dir)
         final_path = publish_final_output(meta_csv, config)
         print("\n" + "="*60)
         print(" PIPELINE COMPLETE (crop processing skipped)")
@@ -241,7 +263,7 @@ def run_pipeline(config: Config):
     # ----------------------------------------------------------
 
     # Crop secondary detections
-    print("\n[6/6] Processing secondary detections (crops)...")
+    print("\n[5/6] Processing secondary detections (crops)...")
     cropped_dir = crop_detections(
         orig_json,
         out_root,
@@ -251,6 +273,8 @@ def run_pipeline(config: Config):
     # Check if any crops were produced
     crops = list(cropped_dir.glob("*.jpg"))
     if not crops:
+        print("\n[6/6] Grouping annotated images by predicted label...")
+        group_by_species(orig_csv, annotated_dir, out_root, images_dir)
         final_path = publish_final_output(meta_csv, config)
         print(" No secondary detections found — skipping crop pipeline")
         print("\n" + "="*60)
@@ -273,6 +297,11 @@ def run_pipeline(config: Config):
 
     # Final merge
     final_csv = merge_original_and_cropped(meta_csv, crop_meta_csv, out_root)
+    print("\n[6/6] Annotating crops and grouping images by predicted label...")
+    crop_annotations = annotate_images(cropped_dir, crop_json, crop_csv_dir)
+    group_by_species(
+        orig_csv, annotated_dir, out_root, images_dir, cropped=(crop_csv, crop_annotations)
+    )
     final_path = publish_final_output(final_csv, config)
 
     print("\n" + "="*60)

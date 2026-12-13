@@ -5,42 +5,51 @@
 # ===============================================================
 
 import shutil
-import time
 from pathlib import Path
 import pandas as pd
 
 
-def group_by_species(csv_path: Path, annotated_dir: Path, out_root: Path) -> Path:
+def group_by_species(
+    csv_path: Path,
+    annotated_dir: Path,
+    out_root: Path,
+    images_dir: Path = None,
+    cropped: tuple[Path, Path] | None = None,
+) -> Path:
     """
     Copy annotated images into species-named subfolders.
     Folders are renamed to include count: e.g. 'Deer (45)'
     Returns path to Grouped_Images/ folder.
     """
-    start = time.time()
-
-    df = pd.read_csv(csv_path)
     grouped = out_root / "Grouped_Images"
     grouped.mkdir(parents=True, exist_ok=True)
 
     counts = {}
 
-    for _, row in df.iterrows():
-        img = str(row.get("image", "")).strip()
-        sp  = str(row.get("common_name", "")).strip()
+    sources = [(csv_path, annotated_dir, images_dir, "")]
+    if cropped is not None:
+        crop_csv, crop_annotations = cropped
+        sources.append((crop_csv, crop_annotations, None, "CROP_"))
 
-        if not img or not sp:
-            continue
+    for predictions, annotations, source_root, prefix in sources:
+        for row in pd.read_csv(predictions, keep_default_na=False).itertuples(index=False):
+            image = row.image.strip()
+            label = row.common_name.strip()
+            if not image or not label:
+                continue
+            if prefix and label.casefold() == "blank":
+                continue
 
-        src = annotated_dir / img
-        if not src.exists():
-            continue
+            relative = Path(row.filepath).relative_to(source_root) if source_root is not None else Path(image)
+            source = annotations / relative
+            if not source.is_file():
+                continue
 
-        dst_dir = grouped / sp
-        dst_dir.mkdir(exist_ok=True)
-
-        counts[sp] = counts.get(sp, 0) + 1
-        dst_img = dst_dir / f"{sp}_{counts[sp]:03d}_{img}"
-        shutil.copy2(src, dst_img)
+            species_dir = grouped / label
+            species_dir.mkdir(exist_ok=True)
+            counts[label] = counts.get(label, 0) + 1
+            filename = f"{prefix}{label}_{counts[label]:03d}_{image}"
+            shutil.copy2(source, species_dir / filename)
 
     # Rename folders to include count
     for sp, c in counts.items():

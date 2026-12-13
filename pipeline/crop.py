@@ -5,6 +5,7 @@
 # images based on SpeciesNet bounding boxes
 # ===============================================================
 
+import hashlib
 import json
 import time
 from pathlib import Path
@@ -58,7 +59,8 @@ def crop_detections(
 
         total_images += 1
         h_img, w_img = image.shape[:2]
-        image_stem   = img_path.stem
+        source_id = hashlib.sha256(str(img_path).encode()).hexdigest()[:16]
+        image_stem = f"{img_path.stem}-{source_id}"
 
         # Skip detection 0, crop from index 1 onwards
         for i, det in enumerate(detections):
@@ -91,7 +93,8 @@ def crop_detections(
                 continue
 
             crop_filename = f"{image_stem}-det{i}.jpg"
-            cv2.imwrite(str(cropped_dir / crop_filename), crop)
+            if not cv2.imwrite(str(cropped_dir / crop_filename), crop):
+                raise OSError(f"Could not write crop: {crop_filename}")
             manifest_rows.append({
                 "crop_image": crop_filename,
                 "crop_filepath": str(cropped_dir / crop_filename),

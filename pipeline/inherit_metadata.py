@@ -44,6 +44,10 @@ def inherit_metadata(
     cropped["parent_key"] = cropped["parent_image"].str.strip().str.lower()
     original["key"]       = original["image"].str.strip().str.lower()
 
+    if "parent_filepath" in cropped and "filepath" in original:
+        cropped["parent_key"] = cropped["parent_filepath"]
+        original["key"] = original["filepath"]
+
     # Metadata columns to inherit from parent
     META_COLS = [
         "site_id",
@@ -61,7 +65,8 @@ def inherit_metadata(
         original[["key"] + available_meta],
         left_on="parent_key",
         right_on="key",
-        how="left"
+        how="left",
+        validate="many_to_one"
     ).drop(columns=["key", "parent_key"], errors="ignore")
 
     out = out_root / "cropped_predictions_with_metadata.csv"
